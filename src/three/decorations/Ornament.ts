@@ -33,6 +33,17 @@ export class Ornament {
     private readonly baseScale: number;
     private readonly spinSpeed: THREE.Vector3;
 
+    /**
+     * 照片在树形布局中的螺旋参数。
+     * 原实现里照片位置写死不动，会导致某几张照片长期被灯带直射、看不清内容。
+     * 这里记录「高度 + 半径 + 基准角」，每帧按 time 缓慢推进角度，
+     * 让所有照片沿螺旋匀速公转，从而轮流经过灯带与暗区。
+     */
+    private spiralHeight: number;
+    private spiralRadius: number;
+    private spiralBaseAngle: number;
+    private readonly spiralAngularSpeed: number;
+
     constructor(
         mesh: THREE.Object3D,
         type: OrnamentType,
@@ -45,6 +56,12 @@ export class Ornament {
         this.posTree = new THREE.Vector3();
         this.posScatter = new THREE.Vector3();
         this.baseScale = mesh.scale.x;
+        this.spiralHeight = 0;
+        this.spiralRadius = 0;
+        this.spiralBaseAngle = 0;
+        // 约 90 秒绕树一周：足够慢，不会眩晕；但能保证每张照片都会轮到暗区
+        this.spiralAngularSpeed =
+            type === "PHOTO" ? 0.07 * (0.85 + Math.random() * 0.3) : 0;
         const speedMult = type === "PHOTO" ? 0.3 : 2.0;
         this.spinSpeed = new THREE.Vector3(
             (Math.random() - 0.5) * speedMult,
@@ -57,6 +74,10 @@ export class Ornament {
     /** 手动覆盖 Tree 模式的目标位置（照片布局更新时会调用） */
     setTreePosition(x: number, y: number, z: number) {
         this.posTree.set(x, y, z);
+        // 同步记录螺旋参数，供公转时重建位置
+        this.spiralHeight = y;
+        this.spiralRadius = Math.hypot(x, z);
+        this.spiralBaseAngle = Math.atan2(z, x);
     }
 
     /** 根据当前模式更新位置、旋转和缩放 */
@@ -68,6 +89,18 @@ export class Ornament {
             target = this.posScatter;
         } else {
             target = this.posTree;
+            // 照片沿螺旋缓慢公转，避免长期停留在灯带直射区
+            if (this.type === "PHOTO" && this.spiralRadius > 0) {
+                const a =
+                    this.spiralBaseAngle +
+                    clock.elapsedTime * this.spiralAngularSpeed;
+                this.posTree.set(
+                    Math.cos(a) * this.spiralRadius,
+                    this.spiralHeight,
+                    Math.sin(a) * this.spiralRadius
+                );
+                target = this.posTree;
+            }
         }
 
         const lerpSpeed = mode === "TREE" ? 3.0 : 2.0;

@@ -14,6 +14,8 @@ export class OrnamentSystem {
     private readonly clock: THREE.Clock;
     private readonly config: TreeConfig;
     private star: THREE.Mesh | null;
+    /** 上一次聚焦的照片，用于避免连续抽到同一张 */
+    private lastFocusedMesh: THREE.Object3D | null;
 
     constructor(
         core: ThreeCore,
@@ -27,6 +29,7 @@ export class OrnamentSystem {
         this.photoGroup = new THREE.Group();
         this.factory = new OrnamentFactory(config);
         this.star = null;
+        this.lastFocusedMesh = null;
         this.core.mainGroup.add(this.photoGroup);
     }
 
@@ -141,12 +144,51 @@ export class OrnamentSystem {
         );
     }
 
-    /** 从已有照片中抽取一个，用于手势聚焦 */
+    /** 从已有照片中抽取一个，用于手势聚焦（保证不与上一次重复） */
     getRandomPhotoMesh(): THREE.Object3D | null {
         const photos = this.ornaments.filter((o) => o.type === "PHOTO");
         if (!photos.length) return null;
-        const index = Math.floor(Math.random() * photos.length);
-        return photos[index]!.mesh;
+
+        // 只剩一张时没有可避免的对象，直接返回
+        let pool = photos;
+        if (photos.length > 1 && this.lastFocusedMesh) {
+            pool = photos.filter((o) => o.mesh !== this.lastFocusedMesh);
+        }
+
+        const index = Math.floor(Math.random() * pool.length);
+        const picked = pool[index] ?? photos[0]!;
+        this.lastFocusedMesh = picked.mesh;
+        return picked.mesh;
+    }
+
+    /** 按相对偏移切换聚焦照片（上/下一张），供 FOCUS 模式的左右切换使用 */
+    getPhotoMeshByOffset(offset: number): THREE.Object3D | null {
+        const photos = this.ornaments.filter((o) => o.type === "PHOTO");
+        if (!photos.length) return null;
+
+        const currentIndex = this.lastFocusedMesh
+            ? photos.findIndex((o) => o.mesh === this.lastFocusedMesh)
+            : -1;
+        // 无当前聚焦时以 -1 为基准：点「下一张」从第 0 张开始，而不是跳到第 1 张
+        const base = currentIndex;
+        const n = photos.length;
+        // 取模并保证为正，处理负数偏移与越界回绕
+        const nextIndex = (((base + offset) % n) + n) % n;
+        const picked = photos[nextIndex]!;
+        this.lastFocusedMesh = picked.mesh;
+        return picked.mesh;
+    }
+
+    /** 当前聚焦照片在照片序列中的序号（从 0 开始），无照片时返回 -1 */
+    getFocusedPhotoIndex(): number {
+        if (!this.lastFocusedMesh) return -1;
+        const photos = this.ornaments.filter((o) => o.type === "PHOTO");
+        return photos.findIndex((o) => o.mesh === this.lastFocusedMesh);
+    }
+
+    /** 当前照片总数 */
+    getPhotoCount(): number {
+        return this.ornaments.filter((o) => o.type === "PHOTO").length;
     }
 
     /** 回收 Three 对象引用，避免内存泄漏 */

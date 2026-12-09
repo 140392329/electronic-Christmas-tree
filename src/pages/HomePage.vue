@@ -2,10 +2,13 @@
     <LoadingSpinner v-if="showLoadingSpinner"></LoadingSpinner>
 
     <ChristmasTree
+        ref="treeRef"
         :hand-tracking-data="handTrackingData"
         :preload-images="uploadedImages"
         :key="treeSeed"
         @tree-render-completed="handleTreeRenderCompleted"
+        @focus-change="handleFocusChange"
+        @focus-exit="handleFocusExit"
     ></ChristmasTree>
 
     <div
@@ -62,6 +65,50 @@
                 Press "H" to hide all the UIs
             </div>
         </div>
+    </div>
+
+    <!-- 聚焦照片时的左右切换与返回 UI -->
+    <div
+        v-if="isFocusMode"
+        class="pointer-events-none absolute inset-0 z-40 flex items-center justify-between px-4 sm:px-10"
+    >
+        <button
+            type="button"
+            class="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(212,175,55,0.5)] bg-[rgba(20,20,20,0.7)] text-lg text-[#d4af37] backdrop-blur transition hover:bg-[#d4af37] hover:text-black sm:h-14 sm:w-14 sm:text-2xl"
+            aria-label="上一张"
+            @click="goPrevPhoto"
+        >
+            ‹
+        </button>
+
+        <button
+            type="button"
+            class="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(212,175,55,0.5)] bg-[rgba(20,20,20,0.7)] text-lg text-[#d4af37] backdrop-blur transition hover:bg-[#d4af37] hover:text-black sm:h-14 sm:w-14 sm:text-2xl"
+            aria-label="下一张"
+            @click="goNextPhoto"
+        >
+            ›
+        </button>
+    </div>
+
+    <!-- 聚焦照片时的返回按钮与序号 -->
+    <div
+        v-if="isFocusMode"
+        class="pointer-events-none absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-2"
+    >
+        <div
+            v-if="focusTotal > 0"
+            class="rounded-full bg-[rgba(20,20,20,0.6)] px-3 py-1 text-[10px] uppercase tracking-[2px] text-[rgba(212,175,55,0.85)] backdrop-blur"
+        >
+            {{ focusIndex + 1 }} / {{ focusTotal }}
+        </div>
+        <button
+            type="button"
+            class="pointer-events-auto border border-[rgba(212,175,55,0.5)] bg-[rgba(20,20,20,0.75)] px-6 py-2 text-[10px] uppercase tracking-[2px] text-[#d4af37] backdrop-blur transition hover:bg-[#d4af37] hover:text-black"
+            @click="backToTree"
+        >
+            返回圣诞树
+        </button>
     </div>
 
     <!-- 音乐播放器 -->
@@ -127,6 +174,14 @@ const controlsWrapperRef = ref<HTMLElement | null>(null);
 const webcamWrapperRef = ref<HTMLElement | null>(null);
 const MusicPlayerWrapperRef = ref<HTMLElement | null>(null);
 
+// ChristmasTree 组件实例，用于调用切换照片/退出聚焦的方法
+const treeRef = ref<InstanceType<typeof ChristmasTree> | null>(null);
+
+// 聚焦照片时的 UI 状态
+const isFocusMode = ref(false);
+const focusIndex = ref(-1);
+const focusTotal = ref(0);
+
 // 响应式状态：接收 WebcamHandTracker 发出的原始手部数据
 const handTrackingData = ref<HandTrackingData>({
     detected: false,
@@ -165,6 +220,18 @@ const handleKeydown = (e: KeyboardEvent) => {
         toggleUiVisibility(controlsWrapperRef.value, true);
         toggleUiVisibility(webcamWrapperRef.value, false);
         toggleUiVisibility(MusicPlayerWrapperRef.value, true);
+        return;
+    }
+
+    /** 聚焦照片时支持键盘左右切换、Esc 返回 */
+    if (isFocusMode.value) {
+        if (e.key === "ArrowLeft") {
+            goPrevPhoto();
+        } else if (e.key === "ArrowRight") {
+            goNextPhoto();
+        } else if (e.key === "Escape") {
+            backToTree();
+        }
     }
 };
 
@@ -214,7 +281,40 @@ function handleHandData(data: HandTrackingData) {
      * 更新手部追踪数据状态
      */
     handTrackingData.value = data;
+
+    // 手势进入 FOCUS（捏合）后显示左右切换与返回 UI
+    const pinch = data.ratios?.pinchRatio ?? 1;
+    const ext = data.ratios?.extensionRatio ?? 0;
+    const wantFocus = data.detected && pinch < 0.35 && ext >= 1.5;
+    if (wantFocus && !isFocusMode.value) {
+        isFocusMode.value = true;
+        // 等 TreeExperience 选好聚焦目标后再读序号
+        setTimeout(() => {
+            const s = treeRef.value?.readFocusStatus();
+            if (s) {
+                focusIndex.value = s.index;
+                focusTotal.value = s.total;
+            }
+        }, 60);
+    } else if (!data.detected && isFocusMode.value) {
+        isFocusMode.value = false;
+    }
 }
+
+/** 聚焦状态变化（切换照片后由子组件上报） */
+function handleFocusChange(status: { index: number; total: number }) {
+    focusIndex.value = status.index;
+    focusTotal.value = status.total;
+}
+
+/** 退出聚焦后隐藏切换 UI */
+function handleFocusExit() {
+    isFocusMode.value = false;
+}
+
+const goPrevPhoto = () => treeRef.value?.stepPhoto(-1);
+const goNextPhoto = () => treeRef.value?.stepPhoto(1);
+const backToTree = () => treeRef.value?.exitFocus();
 
 /**
  * 处理 WebcamHandTracker 组件错误事件

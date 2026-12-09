@@ -9,9 +9,11 @@ import type { ThreeCore } from "../types";
  */
 export class PostProcessingPipeline {
     private core: ThreeCore;
+    private bloomPass: UnrealBloomPass | null;
 
     constructor(core: ThreeCore) {
         this.core = core;
+        this.bloomPass = null;
     }
 
     /**
@@ -30,10 +32,28 @@ export class PostProcessingPipeline {
         bloomPass.threshold = 0.65;
         bloomPass.strength = 0.5;
         bloomPass.radius = 0.4;
+        this.bloomPass = bloomPass;
 
         const composer = new EffectComposer(renderer);
         composer.addPass(renderScene);
         composer.addPass(bloomPass);
         return composer;
+    }
+
+    /**
+     * 按当前模式调节辉光强度。
+     *
+     * FOCUS 模式下照片会被放大并正对镜头，照片本身属于亮色区域，
+     * 会在 Bloom 里被当作高光再次泛光，导致整张照片被洗白、看不清内容。
+     * 因此聚焦时把辉光压到很低，退出聚焦后恢复原值。
+     */
+    setBloomForMode(mode: "TREE" | "SCATTER" | "FOCUS") {
+        if (!this.bloomPass) return;
+        const target = mode === "FOCUS" ? 0.12 : 0.5;
+        const threshold = mode === "FOCUS" ? 0.92 : 0.65;
+        // 逐帧平滑过渡，避免辉光突变
+        this.bloomPass.strength += (target - this.bloomPass.strength) * 0.12;
+        this.bloomPass.threshold +=
+            (threshold - this.bloomPass.threshold) * 0.12;
     }
 }

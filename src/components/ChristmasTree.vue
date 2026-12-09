@@ -17,10 +17,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: "tree-render-completed"): void;
+    // 新增：把聚焦状态暴露给父组件，用于显示左右切换/返回 UI
+    (e: "focus-change", status: { index: number; total: number }): void;
+    (e: "focus-exit"): void;
 }>();
 
 const threeContainer = ref<HTMLDivElement | null>(null);
 let experience: TreeExperience | null = null;
+
 // Push hand tracking data into the experience for mode switching.
 watch(
     () => props.handTrackingData,
@@ -46,6 +50,28 @@ const disposeExperience = () => {
     experience?.destroy();
     experience = null;
 };
+
+/** 切换到上一张 / 下一张照片（仅 FOCUS 模式有效） */
+const stepPhoto = (offset: number) => {
+    if (!experience) return;
+    experience.stepFocusedPhoto(offset);
+    emit("focus-change", experience.focusStatus);
+};
+
+/** 退出聚焦，回到圣诞树界面 */
+const exitFocus = () => {
+    if (!experience) return;
+    experience.exitFocus();
+    emit("focus-exit");
+};
+
+/** 由父组件轮询或事件驱动时读取当前聚焦序号 */
+const readFocusStatus = () => {
+    if (!experience) return { index: -1, total: 0 };
+    return experience.focusStatus;
+};
+
+defineExpose({ stepPhoto, exitFocus, readFocusStatus });
 
 onMounted(initExperience);
 onBeforeUnmount(disposeExperience);

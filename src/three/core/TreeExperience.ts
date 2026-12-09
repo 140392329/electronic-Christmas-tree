@@ -17,6 +17,7 @@ export class TreeExperience {
     private snowSystem: SnowSystem | null;
     private particleTree: ParticleTreeSystem | null;
     private composer: EffectComposer | null;
+    private postPipeline: PostProcessingPipeline | null;
     private baseCameraPos: THREE.Vector3 | null;
     private readonly baseLookAt: THREE.Vector3;
     private readonly focusTargetWorld: THREE.Vector3;
@@ -36,6 +37,7 @@ export class TreeExperience {
         this.snowSystem = null;
         this.particleTree = null;
         this.composer = null;
+        this.postPipeline = null;
         this.baseCameraPos = null;
         this.baseLookAt = new THREE.Vector3(0, 0, 0);
         this.focusTargetWorld = new THREE.Vector3();
@@ -64,7 +66,6 @@ export class TreeExperience {
         this.environmentManager = new EnvironmentManager(core);
         this.environmentManager.applyEnvironment();
         this.environmentManager.setupLights();
-
         // 粒子树：用 GPU Points 替换原 1500 个 Mesh
         this.particleTree = new ParticleTreeSystem(core, this.clock);
         this.particleTree.build();
@@ -84,6 +85,7 @@ export class TreeExperience {
         this.snowSystem.create();
 
         const pipeline = new PostProcessingPipeline(core);
+        this.postPipeline = pipeline;
         this.composer = pipeline.createComposer();
 
         window.addEventListener("resize", this.resizeHandler);
@@ -100,8 +102,6 @@ export class TreeExperience {
         if (!data.detected) {
             this.state.hand.detected = false;
             this.state.focusTarget = null;
-            // this.state.mode = "TREE"; // 当手离开摄像头范围则恢复为树形
-            return;
         }
 
         this.state.hand.detected = true;
@@ -130,6 +130,31 @@ export class TreeExperience {
 
     addPhotoTexture(texture: THREE.Texture) {
         this.ornamentSystem?.addPhoto(texture);
+    }
+
+    /**
+     * 在 FOCUS 模式下切换到上/下一张照片。
+     * @param offset -1 上一张，+1 下一张
+     */
+    stepFocusedPhoto(offset: number) {
+        if (this.state.mode !== "FOCUS") return;
+        const next = this.ornamentSystem?.getPhotoMeshByOffset(offset) ?? null;
+        if (next) {
+            this.state.focusTarget = next;
+        }
+    }
+
+    exitFocus() {
+        if (this.state.mode !== "FOCUS" && this.state.mode !== "SCATTER") return;
+        this.state.mode = "TREE";
+        this.state.focusTarget = null;
+    }
+
+    get focusStatus(): { index: number; total: number } {
+        return {
+            index: this.ornamentSystem?.getFocusedPhotoIndex() ?? -1,
+            total: this.ornamentSystem?.getPhotoCount() ?? 0,
+        };
     }
 
     /** 供外部读取，便于统计粒子数量 */
@@ -168,6 +193,8 @@ export class TreeExperience {
         this.particleTree?.update(this.state, dt);
         this.ornamentSystem?.update(this.state, dt);
         this.snowSystem?.update(this.clock);
+        // 聚焦照片时压低辉光，避免照片被 Bloom 洗白看不清
+        this.postPipeline?.setBloomForMode(this.state.mode);
         this.composer.render();
     };
 
